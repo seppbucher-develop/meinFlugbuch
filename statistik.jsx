@@ -116,6 +116,7 @@ const VIEWS = [
   { id: "uebersicht", label: "Übersicht" },
   { id: "monat", label: "Monatsübersicht" },
   { id: "reise", label: "Reiseübersicht" },
+  { id: "tage", label: "Tage" },
   { id: "reiseanalyse", label: "Reiseanalyse" },
 ];
 
@@ -222,6 +223,93 @@ function MonthPivotTable({ flights }) {
               <div key={i} style={{ padding: "3px 3px", fontSize: 13, fontWeight: 800, textAlign: "right" }}>{c || "·"}</div>
             ))}
             <div style={{ padding: "3px 6px", fontSize: 13, fontWeight: 800, textAlign: "right", color: "#7dd3fc" }}>{pivot.grandTotal}</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// "Tage"-Ansicht: jeder Flugtag (Datum) über die gesamte Zeit mit der Anzahl
+// Flüge an diesem Tag. Sortierbar nach Datum oder Anzahl (auf-/absteigend),
+// Filter für die Anzahl (von/bis). Nutzt dieselbe gefilterte Flugliste.
+function dateKey(d) { // "TT.MM.JJJJ" -> "JJJJMMTT" (sortierbar)
+  const p = (d || "").split(".");
+  return p.length === 3 ? p[2].padStart(4, "0") + p[1].padStart(2, "0") + p[0].padStart(2, "0") : "";
+}
+
+function computeTagePivot(flights) {
+  const byDay = new Map();
+  for (const f of flights) {
+    const key = dateKey(f.date);
+    if (!key) continue;
+    const b = byDay.get(key) || { key, date: f.date, flights: 0, minutes: 0 };
+    b.flights += 1;
+    b.minutes += (f.durationSec || 0) / 60;
+    byDay.set(key, b);
+  }
+  return [...byDay.values()];
+}
+
+function TagePivotTable({ flights }) {
+  const [sortBy, setSortBy] = React.useState("datum"); // "datum" | "anzahl"
+  const [desc, setDesc] = React.useState(true);
+  const [minN, setMinN] = React.useState("");
+  const [maxN, setMaxN] = React.useState("");
+  const days = React.useMemo(() => computeTagePivot(flights), [flights]);
+  const rows = React.useMemo(() => {
+    const lo = parseInt(minN, 10), hi = parseInt(maxN, 10);
+    const list = days.filter(d => (isNaN(lo) || d.flights >= lo) && (isNaN(hi) || d.flights <= hi));
+    const dir = desc ? -1 : 1;
+    list.sort((a, b) => sortBy === "anzahl"
+      ? (a.flights - b.flights) * dir || b.key.localeCompare(a.key)
+      : a.key.localeCompare(b.key) * dir);
+    return list;
+  }, [days, sortBy, desc, minN, maxN]);
+  const totalFlights = rows.reduce((a, r) => a + r.flights, 0);
+  const cols = "minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1fr)";
+  const cellStyle = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", padding: "3px 8px", fontSize: 12 };
+  const btn = (active) => ({ flex: 1, background: active ? "rgba(125,211,252,0.2)" : "rgba(255,255,255,0.05)", border: `1px solid ${active ? "rgba(125,211,252,0.4)" : "rgba(255,255,255,0.1)"}`, borderRadius: 8, padding: "8px 4px", color: active ? "#7dd3fc" : "rgba(232,244,253,0.6)", fontSize: 11, fontWeight: active ? 700 : 400, cursor: "pointer" });
+  const inp = { width: "100%", boxSizing: "border-box", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "8px 10px", color: "#e8f4fd", fontSize: 12 };
+  const lbl = { fontSize: 10, color: "rgba(232,244,253,0.4)", marginBottom: 4, textTransform: "uppercase", letterSpacing: 1 };
+  return (
+    <div style={{ padding: "0 16px" }}>
+      <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+        <button style={btn(sortBy === "datum")} onClick={() => setSortBy("datum")}>Nach Datum</button>
+        <button style={btn(sortBy === "anzahl")} onClick={() => setSortBy("anzahl")}>Nach Anzahl</button>
+        <button style={btn(false)} onClick={() => setDesc(d => !d)}>{desc ? "↓ Absteigend" : "↑ Aufsteigend"}</button>
+      </div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+        <div style={{ flex: 1 }}>
+          <div style={lbl}>Anzahl Flüge ab</div>
+          <input type="number" min="0" inputMode="numeric" value={minN} onChange={e => setMinN(e.target.value)} placeholder="min" style={inp} />
+        </div>
+        <div style={{ flex: 1 }}>
+          <div style={lbl}>Anzahl Flüge bis</div>
+          <input type="number" min="0" inputMode="numeric" value={maxN} onChange={e => setMaxN(e.target.value)} placeholder="max" style={inp} />
+        </div>
+      </div>
+      <div style={{ border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, overflow: "hidden", overflowY: "auto", maxHeight: "60vh" }}>
+        <div style={{ ...stickyHeaderRow(), display: "grid", gridTemplateColumns: cols, background: STICKY_BG_HEADER, borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+          {["Datum", "Flüge", "Minuten"].map((h, i) => (
+            <div key={h} style={{ ...cellStyle, fontSize: 10, fontWeight: 700, color: "rgba(232,244,253,0.6)", textTransform: "uppercase", letterSpacing: 0.3, textAlign: i === 0 ? "left" : "right" }}>{h}</div>
+          ))}
+        </div>
+        {rows.length === 0 && (
+          <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 13, color: "rgba(232,244,253,0.4)" }}>Keine Tage für diese Auswahl.</div>
+        )}
+        {rows.map(r => (
+          <div key={r.key} style={{ display: "grid", gridTemplateColumns: cols, borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+            <div style={{ ...cellStyle, fontWeight: 700, color: "#7dd3fc" }}>{r.date}</div>
+            <div style={{ ...cellStyle, textAlign: "right" }}>{r.flights}</div>
+            <div style={{ ...cellStyle, textAlign: "right", color: "rgba(232,244,253,0.7)" }}>{formatMinutes(r.minutes)}</div>
+          </div>
+        ))}
+        {rows.length > 0 && (
+          <div style={{ display: "grid", gridTemplateColumns: cols, background: "rgba(125,211,252,0.08)" }}>
+            <div style={{ ...cellStyle, fontWeight: 800 }}>{rows.length} Tage</div>
+            <div style={{ ...cellStyle, fontWeight: 800, textAlign: "right", color: "#7dd3fc" }}>{totalFlights}</div>
+            <div style={{ ...cellStyle }} />
           </div>
         )}
       </div>
@@ -1233,7 +1321,7 @@ function StatistikApp() {
   // React-State-Variablen oben (typF, reiseF, …) spiegeln jeweils nur den
   // Filtersatz der gerade aktiven Ansicht. Beim Wechsel der Ansicht wird der
   // bisherige Stand hier gesichert und der Satz der Zielansicht geladen.
-  const filtersMapRef = React.useRef({ uebersicht: emptyFilterSet(), monat: emptyFilterSet(), reise: emptyFilterSet() });
+  const filtersMapRef = React.useRef({ uebersicht: emptyFilterSet(), monat: emptyFilterSet(), reise: emptyFilterSet(), tage: emptyFilterSet() });
   const applyFilterSet = (f) => {
     setTypF(new Set(f.typ || []));
     setReiseF(new Set(f.reise || []));
@@ -1273,12 +1361,13 @@ function StatistikApp() {
             // Startwert für alle drei Ansichten übernehmen, statt ihn zu
             // verwerfen.
             const migrated = { ...emptyFilterSet(), ...parsed };
-            filtersMapRef.current = { uebersicht: migrated, monat: { ...migrated }, reise: { ...migrated } };
+            filtersMapRef.current = { uebersicht: migrated, monat: { ...migrated }, reise: { ...migrated }, tage: { ...migrated } };
           } else if (parsed && typeof parsed === "object") {
             filtersMapRef.current = {
               uebersicht: { ...emptyFilterSet(), ...(parsed.uebersicht || {}) },
               monat: { ...emptyFilterSet(), ...(parsed.monat || {}) },
               reise: { ...emptyFilterSet(), ...(parsed.reise || {}) },
+              tage: { ...emptyFilterSet(), ...(parsed.tage || {}) },
             };
           }
         }
@@ -1404,7 +1493,7 @@ function StatistikApp() {
         <ViewSwitcher view={view} onChange={changeView} />
       </div>
 
-      {(view === "uebersicht" || view === "monat" || view === "reise") && (
+      {(view === "uebersicht" || view === "monat" || view === "reise" || view === "tage") && (
         <FilterBar
           typOptions={typOptions} typF={typF} setTypF={setTypF}
           reiseOptions={reiseOptions} reiseF={reiseF} setReiseF={setReiseF}
@@ -1426,6 +1515,8 @@ function StatistikApp() {
       {view === "monat" && <MonthPivotTable flights={filtered} />}
 
       {view === "reise" && <ReisePivotTable flights={filtered} />}
+
+      {view === "tage" && <TagePivotTable flights={filtered} />}
 
       {view === "reiseanalyse" && <ReiseanalyseSection flights={all} />}
     </div>
