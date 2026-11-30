@@ -259,7 +259,25 @@ function TagePivotTable({ flights }) {
   const days = React.useMemo(() => computeTagePivot(flights), [flights]);
   const rows = React.useMemo(() => {
     const lo = parseInt(minN, 10), hi = parseInt(maxN, 10);
-    const list = days.filter(d => (isNaN(lo) || d.flights >= lo) && (isNaN(hi) || d.flights <= hi));
+    let all = days;
+    // Ist die Grenze "ab"/"bis" auf 0 gesetzt, kommen auch die Tage ohne Flug
+    // dazu: jeder Kalendertag vom ersten Flugtag bis heute.
+    if ((lo === 0 || hi === 0) && days.length) {
+      const have = new Set(days.map(d => d.key));
+      const first = days.reduce((m, d) => d.key < m ? d.key : m, days[0].key);
+      const t = new Date();
+      const last = t.getFullYear() * 10000 + (t.getMonth() + 1) * 100 + t.getDate();
+      const cur = new Date(Date.UTC(+first.slice(0, 4), +first.slice(4, 6) - 1, +first.slice(6, 8)));
+      const zero = [];
+      for (;; cur.setUTCDate(cur.getUTCDate() + 1)) {
+        const y = cur.getUTCFullYear(), m = cur.getUTCMonth() + 1, d = cur.getUTCDate();
+        const key = String(y).padStart(4, "0") + String(m).padStart(2, "0") + String(d).padStart(2, "0");
+        if (+key > last) break;
+        if (!have.has(key)) zero.push({ key, date: `${String(d).padStart(2, "0")}.${String(m).padStart(2, "0")}.${y}`, flights: 0, minutes: 0 });
+      }
+      all = days.concat(zero);
+    }
+    const list = all.filter(d => (isNaN(lo) || d.flights >= lo) && (isNaN(hi) || d.flights <= hi));
     const dir = desc ? -1 : 1;
     list.sort((a, b) => sortBy === "anzahl"
       ? (a.flights - b.flights) * dir || b.key.localeCompare(a.key)
@@ -302,7 +320,7 @@ function TagePivotTable({ flights }) {
           <div key={r.key} style={{ display: "grid", gridTemplateColumns: cols, borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
             <div style={{ ...cellStyle, fontWeight: 700, color: "#7dd3fc" }}>{r.date}</div>
             <div style={{ ...cellStyle, textAlign: "right" }}>{r.flights}</div>
-            <div style={{ ...cellStyle, textAlign: "right", color: "rgba(232,244,253,0.7)" }}>{formatMinutes(r.minutes)}</div>
+            <div style={{ ...cellStyle, textAlign: "right", color: "rgba(232,244,253,0.7)" }}>{r.flights ? formatMinutes(r.minutes) : "—"}</div>
           </div>
         ))}
         {rows.length > 0 && (
