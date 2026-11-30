@@ -114,7 +114,7 @@ function TrainingFilter({ value, onChange }) {
 // (Jahr × Monat) und Reiseübersicht (Reise × Jahr).
 const VIEWS = [
   { id: "uebersicht", label: "Übersicht" },
-  { id: "monat", label: "Monatsübersicht" },
+  { id: "monat", label: "Monate" },
   { id: "tage", label: "Tage" },
   { id: "reise", label: "Reiseübersicht" },
   { id: "reiseanalyse", label: "Reiseanalyse" },
