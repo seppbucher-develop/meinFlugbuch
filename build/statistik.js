@@ -1,4 +1,4 @@
-/* Automatisch erzeugt aus statistik.jsx (sha256 31aa3defd678) — nicht von Hand ändern, siehe scripts/build.js */
+/* Automatisch erzeugt aus statistik.jsx (sha256 b2954d34b611) — nicht von Hand ändern, siehe scripts/build.js */
 (function (React, ReactDOM) {
 function stickyCol(bg) {
   return { position: "sticky", left: 0, zIndex: 1, background: bg, boxShadow: "2px 0 4px rgba(0,0,0,0.25)" };
@@ -84,7 +84,7 @@ function TrainingFilter({ value, onChange }) {
 }
 const VIEWS = [
   { id: "uebersicht", label: "Übersicht" },
-  { id: "monat", label: "Monatsübersicht" },
+  { id: "monat", label: "Monate" },
   { id: "tage", label: "Tage" },
   { id: "reise", label: "Reiseübersicht" },
   { id: "reiseanalyse", label: "Reiseanalyse" }
