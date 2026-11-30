@@ -115,8 +115,8 @@ function TrainingFilter({ value, onChange }) {
 const VIEWS = [
   { id: "uebersicht", label: "Übersicht" },
   { id: "monat", label: "Monatsübersicht" },
-  { id: "reise", label: "Reiseübersicht" },
   { id: "tage", label: "Tage" },
+  { id: "reise", label: "Reiseübersicht" },
   { id: "reiseanalyse", label: "Reiseanalyse" },
 ];
 
