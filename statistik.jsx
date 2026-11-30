@@ -230,44 +230,50 @@ function MonthPivotTable({ flights }) {
   );
 }
 
-// "Tage"-Ansicht: jeder Flugtag (Datum) über die gesamte Zeit mit der Anzahl
-// Flüge an diesem Tag. Sortierbar nach Datum oder Anzahl (auf-/absteigend),
-// Filter für die Anzahl (von/bis). Nutzt dieselbe gefilterte Flugliste.
-function dateKey(d) { // "TT.MM.JJJJ" -> "JJJJMMTT" (sortierbar)
-  const p = (d || "").split(".");
-  return p.length === 3 ? p[2].padStart(4, "0") + p[1].padStart(2, "0") + p[0].padStart(2, "0") : "";
-}
-
+// "Tage"-Ansicht: jeder Tag im Jahr (Datum ohne Jahr, 01.01.–31.12. inkl.
+// 29.02.) mit der Anzahl JAHRE, in denen an diesem Datum geflogen wurde —
+// egal wie viele Flüge an dem Tag waren (3 Flüge am 03.03.2015 zählen als
+// ein Jahr). Zusätzlich die Summe der Flüge. Sortierbar nach Datum oder
+// Anzahl (auf-/absteigend), Filter für die Anzahl (von/bis); 0 = Tage im
+// Jahr, an denen noch nie geflogen wurde. Nutzt die gefilterte Flugliste.
 function computeTagePivot(flights) {
-  const byDay = new Map();
+  const byDay = new Map(); // "MMTT" -> { years:Set, flights }
   for (const f of flights) {
-    const key = dateKey(f.date);
-    if (!key) continue;
-    const b = byDay.get(key) || { key, date: f.date, flights: 0, minutes: 0 };
+    const p = (f.date || "").split(".");
+    if (p.length !== 3) continue;
+    const key = p[1].padStart(2, "0") + p[0].padStart(2, "0");
+    const b = byDay.get(key) || { key, date: `${p[0].padStart(2, "0")}.${p[1].padStart(2, "0")}.`, years: new Set(), flights: 0 };
+    b.years.add(p[2]);
     b.flights += 1;
-    b.minutes += (f.durationSec || 0) / 60;
     byDay.set(key, b);
   }
-  return [...byDay.values()];
+  // Alle 366 Tage des Jahres (2000 war ein Schaltjahr), auch ohne Flug.
+  const out = [];
+  const cur = new Date(Date.UTC(2000, 0, 1));
+  for (let i = 0; i < 366; i++, cur.setUTCDate(cur.getUTCDate() + 1)) {
+    const m = String(cur.getUTCMonth() + 1).padStart(2, "0"), d = String(cur.getUTCDate()).padStart(2, "0");
+    const b = byDay.get(m + d);
+    out.push({ key: m + d, date: `${d}.${m}.`, years: b ? b.years.size : 0, flights: b ? b.flights : 0 });
+  }
+  return out;
 }
 
 function TagePivotTable({ flights }) {
   const [sortBy, setSortBy] = React.useState("datum"); // "datum" | "anzahl"
-  const [desc, setDesc] = React.useState(true);
+  const [desc, setDesc] = React.useState(false);
   const [minN, setMinN] = React.useState("");
   const [maxN, setMaxN] = React.useState("");
   const days = React.useMemo(() => computeTagePivot(flights), [flights]);
   const rows = React.useMemo(() => {
     const lo = parseInt(minN, 10), hi = parseInt(maxN, 10);
-    const list = days.filter(d => (isNaN(lo) || d.flights >= lo) && (isNaN(hi) || d.flights <= hi));
+    const list = days.filter(d => (isNaN(lo) || d.years >= lo) && (isNaN(hi) || d.years <= hi));
     const dir = desc ? -1 : 1;
     list.sort((a, b) => sortBy === "anzahl"
-      ? (a.flights - b.flights) * dir || b.key.localeCompare(a.key)
+      ? (a.years - b.years) * dir || a.key.localeCompare(b.key)
       : a.key.localeCompare(b.key) * dir);
     return list;
   }, [days, sortBy, desc, minN, maxN]);
-  const totalFlights = rows.reduce((a, r) => a + r.flights, 0);
-  const cols = "minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1fr)";
+  const cols = "minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr)";
   const cellStyle = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", padding: "3px 8px", fontSize: 12 };
   const btn = (active) => ({ flex: 1, background: active ? "rgba(125,211,252,0.2)" : "rgba(255,255,255,0.05)", border: `1px solid ${active ? "rgba(125,211,252,0.4)" : "rgba(255,255,255,0.1)"}`, borderRadius: 8, padding: "8px 4px", color: active ? "#7dd3fc" : "rgba(232,244,253,0.6)", fontSize: 11, fontWeight: active ? 700 : 400, cursor: "pointer" });
   const inp = { width: "100%", boxSizing: "border-box", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "8px 10px", color: "#e8f4fd", fontSize: 12 };
@@ -281,17 +287,17 @@ function TagePivotTable({ flights }) {
       </div>
       <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
         <div style={{ flex: 1 }}>
-          <div style={lbl}>Anzahl Flüge ab</div>
+          <div style={lbl}>Anzahl Jahre ab</div>
           <input type="number" min="0" inputMode="numeric" value={minN} onChange={e => setMinN(e.target.value)} placeholder="min" style={inp} />
         </div>
         <div style={{ flex: 1 }}>
-          <div style={lbl}>Anzahl Flüge bis</div>
+          <div style={lbl}>Anzahl Jahre bis</div>
           <input type="number" min="0" inputMode="numeric" value={maxN} onChange={e => setMaxN(e.target.value)} placeholder="max" style={inp} />
         </div>
       </div>
       <div style={{ border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, overflow: "hidden", overflowY: "auto", maxHeight: "60vh" }}>
         <div style={{ ...stickyHeaderRow(), display: "grid", gridTemplateColumns: cols, background: STICKY_BG_HEADER, borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
-          {["Datum", "Flüge", "Minuten"].map((h, i) => (
+          {["Datum", "Jahre", "Flüge"].map((h, i) => (
             <div key={h} style={{ ...cellStyle, fontSize: 10, fontWeight: 700, color: "rgba(232,244,253,0.6)", textTransform: "uppercase", letterSpacing: 0.3, textAlign: i === 0 ? "left" : "right" }}>{h}</div>
           ))}
         </div>
@@ -301,14 +307,14 @@ function TagePivotTable({ flights }) {
         {rows.map(r => (
           <div key={r.key} style={{ display: "grid", gridTemplateColumns: cols, borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
             <div style={{ ...cellStyle, fontWeight: 700, color: "#7dd3fc" }}>{r.date}</div>
-            <div style={{ ...cellStyle, textAlign: "right" }}>{r.flights}</div>
-            <div style={{ ...cellStyle, textAlign: "right", color: "rgba(232,244,253,0.7)" }}>{formatMinutes(r.minutes)}</div>
+            <div style={{ ...cellStyle, textAlign: "right", color: r.years ? "#e8f4fd" : "rgba(232,244,253,0.25)" }}>{r.years || "·"}</div>
+            <div style={{ ...cellStyle, textAlign: "right", color: "rgba(232,244,253,0.7)" }}>{r.flights || "·"}</div>
           </div>
         ))}
         {rows.length > 0 && (
           <div style={{ display: "grid", gridTemplateColumns: cols, background: "rgba(125,211,252,0.08)" }}>
             <div style={{ ...cellStyle, fontWeight: 800 }}>{rows.length} Tage</div>
-            <div style={{ ...cellStyle, fontWeight: 800, textAlign: "right", color: "#7dd3fc" }}>{totalFlights}</div>
+            <div style={{ ...cellStyle }} />
             <div style={{ ...cellStyle }} />
           </div>
         )}

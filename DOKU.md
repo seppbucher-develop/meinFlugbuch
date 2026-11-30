@@ -12,7 +12,7 @@ Alle Daten liegen **lokal im Browser** (IndexedDB). Gehostet auf GitHub Pages. S
 |---|---|
 | `index.html` | Startseite mit den Karten Flugbuch, Statistik, Material, Service |
 | `flugbuch.html` + `flugbuch.jsx` | Flugliste, Detail, IGC-Import, Karte, Höhenprofil, Suche/Filter, Ansichten |
-| `statistik.html` + `statistik.jsx` | Jahres-Übersicht (Pivot), Monats-/Reiseübersicht, Tage-Liste (Flüge pro Flugtag, sortier- und nach Anzahl filterbar) mit Mehrfach-Filtern, nur lesend |
+| `statistik.html` + `statistik.jsx` | Jahres-Übersicht (Pivot), Monats-/Reiseübersicht, Tage-Liste (je Tag im Jahr: Anzahl Jahre mit Flug, sortier- und filterbar) mit Mehrfach-Filtern, nur lesend |
 | `material.html` + `material.jsx` | Ausrüstungs-Einträge (Anschaffung, Service, Kosten, Datei/URL) |
 | `schirme` / `sitze` / `geraete` / `div` (`.html` + `.jsx`) | Führende Stammdaten-Listen je Material-Kategorie |
 | `service.html` + `service.jsx` | Backup/Restore, CSV-/IGC-Export, Einstellungen, Notizen |
