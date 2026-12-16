@@ -1,4 +1,4 @@
-/* Automatisch erzeugt aus statistik.jsx (sha256 b2954d34b611) — nicht von Hand ändern, siehe scripts/build.js */
+/* Automatisch erzeugt aus statistik.jsx (sha256 16c4664203d8) — nicht von Hand ändern, siehe scripts/build.js */
 (function (React, ReactDOM) {
 function stickyCol(bg) {
   return { position: "sticky", left: 0, zIndex: 1, background: bg, boxShadow: "2px 0 4px rgba(0,0,0,0.25)" };
@@ -34,7 +34,7 @@ function MultiSelectFilter({ label, options, selected, onChange }) {
     else next.add(v);
     onChange(next);
   };
-  const summary = allSelected ? "Alle" : selected.size === 1 ? [...selected][0] : `${selected.size} ausgewählt`;
+  const summary = allSelected ? "Alle" : selected.size === 1 ? [...selected][0] || "keine" : `${selected.size} ausgewählt`;
   return /* @__PURE__ */ React.createElement("div", { style: { position: "relative" } }, /* @__PURE__ */ React.createElement(
     "button",
     {
@@ -58,15 +58,15 @@ function MultiSelectFilter({ label, options, selected, onChange }) {
       "✓ Alle"
     ),
     options.length === 0 && /* @__PURE__ */ React.createElement("div", { style: { padding: "7px 10px", fontSize: 12, color: "rgba(232,244,253,0.35)" } }, "Keine Werte vorhanden"),
-    options.map((o) => /* @__PURE__ */ React.createElement(
+    ["", ...options].map((o) => /* @__PURE__ */ React.createElement(
       "div",
       {
-        key: o,
+        key: o || "__keine",
         onClick: () => toggle(o),
         style: { display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 6, fontSize: 12, cursor: "pointer", color: selected.has(o) ? "#e8f4fd" : "rgba(232,244,253,0.6)" }
       },
       /* @__PURE__ */ React.createElement("div", { style: { flexShrink: 0, width: 15, height: 15, borderRadius: 4, border: `2px solid ${selected.has(o) ? "#7dd3fc" : "rgba(232,244,253,0.3)"}`, background: selected.has(o) ? "#7dd3fc" : "transparent", display: "flex", alignItems: "center", justifyContent: "center" } }, selected.has(o) && /* @__PURE__ */ React.createElement("span", { style: { color: "#0a1628", fontSize: 10, fontWeight: 900 } }, "✓")),
-      /* @__PURE__ */ React.createElement("span", { style: { overflow: "hidden", textOverflow: "ellipsis" } }, o)
+      /* @__PURE__ */ React.createElement("span", { style: { overflow: "hidden", textOverflow: "ellipsis", fontStyle: o ? "normal" : "italic" } }, o || "(keine)")
     ))
   )));
 }
