@@ -58,7 +58,7 @@ function MultiSelectFilter({ label, options, selected, onChange }) {
     if (next.has(v)) next.delete(v); else next.add(v);
     onChange(next);
   };
-  const summary = allSelected ? "Alle" : (selected.size === 1 ? [...selected][0] : `${selected.size} ausgewählt`);
+  const summary = allSelected ? "Alle" : (selected.size === 1 ? ([...selected][0] || "keine") : `${selected.size} ausgewählt`);
   return (
     <div style={{ position: "relative" }}>
       <button onClick={() => setOpen(o => !o)}
@@ -75,14 +75,15 @@ function MultiSelectFilter({ label, options, selected, onChange }) {
               style={{ padding: "7px 10px", borderRadius: 6, fontSize: 12, cursor: "pointer", color: allSelected ? "#7dd3fc" : "rgba(232,244,253,0.6)", fontWeight: allSelected ? 700 : 400, borderBottom: "1px solid rgba(255,255,255,0.08)", marginBottom: 4 }}>
               ✓ Alle
             </div>
+            {/* "" = Flüge ohne Wert in diesem Feld (z.B. ohne Reise) */}
             {options.length === 0 && <div style={{ padding: "7px 10px", fontSize: 12, color: "rgba(232,244,253,0.35)" }}>Keine Werte vorhanden</div>}
-            {options.map(o => (
-              <div key={o} onClick={() => toggle(o)}
+            {["", ...options].map(o => (
+              <div key={o || "__keine"} onClick={() => toggle(o)}
                 style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 6, fontSize: 12, cursor: "pointer", color: selected.has(o) ? "#e8f4fd" : "rgba(232,244,253,0.6)" }}>
                 <div style={{ flexShrink: 0, width: 15, height: 15, borderRadius: 4, border: `2px solid ${selected.has(o) ? "#7dd3fc" : "rgba(232,244,253,0.3)"}`, background: selected.has(o) ? "#7dd3fc" : "transparent", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   {selected.has(o) && <span style={{ color: "#0a1628", fontSize: 10, fontWeight: 900 }}>✓</span>}
                 </div>
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{o}</span>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", fontStyle: o ? "normal" : "italic" }}>{o || "(keine)"}</span>
               </div>
             ))}
           </div>
