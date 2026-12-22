@@ -552,10 +552,11 @@ function UebersichtPivotTable({ pivot }) {
 // ── Vergleich ────────────────────────────────────────────────────────────
 // Zeitfenster = Kalendertage (Tag/Monat, ohne Jahr), an denen auf Flugreisen
 // geflogen wurde: je Reise und Jahr von deren erstem bis letztem Flugdatum.
-// Je Jahr: Flugtage und Airtime der Flüge AUF Flugreisen ("Reisen") gegenüber
-// Flügen OHNE Reise, die exakt in diesen Kalendertagen liegen ("Übrige").
-// Filter: Jahre (mehrfach; begrenzt Zeitfenster und Anzeige), Flugreisen
-// (mehrfach; bestimmt die Zeitfenster) und Training (beide Seiten).
+// Reisen-Seite: Flüge mit eingetragener Reise (Filter Jahre/Flugreisen/
+// Training). Nicht-Reisen-Seite: Flüge ohne Reise, exakt in diesen
+// Kalendertagen, in ebenso vielen Jahren, wie auf der Reisen-Seite gefunden
+// wurden — ab dem aktuellen Jahr rückwärts gezählt (Jahre-Filter gilt dort
+// nicht). Eine Summenzeile, per Klick aufklappbar auf die Einzeljahre.
 function parseFlightDate(f) {
   const p = (f.date || "").split(".");
   if (p.length !== 3) return null;
@@ -564,25 +565,20 @@ function parseFlightDate(f) {
   return { d, m, y };
 }
 function computeVergleichPivot(flights, yearF, reiseF, trainingF) {
-  const list = [];
+  const dayKey = (m, d) => m * 100 + d;
+  const all = [];
   for (const f of flights) {
     const cf = f.customFields || {};
     const dt = parseFlightDate(f);
     if (!dt) continue;
-    const yr = String(f.year || dt.y);
-    if (yearF.size && !yearF.has(yr)) continue;
     const isTraining = (cf.training || "").trim().toUpperCase() === "T";
     if (trainingF === "ja" && !isTraining) continue;
     if (trainingF === "nein" && isTraining) continue;
-    const reise = (cf.reise || "").trim();
-    if (reise && reiseF.size && !reiseF.has(reise)) continue;
-    list.push({ f, dt, yr, reise });
+    all.push({ f, dt, yr: String(f.year || dt.y), reise: (cf.reise || "").trim() });
   }
-  const dayKey = (m, d) => m * 100 + d;
-  // Zeitfenster je Reise + Jahr (Schaltjahr 2000 als Kalenderbasis)
+  const trips = all.filter(x => x.reise && (!yearF.size || yearF.has(x.yr)) && (!reiseF.size || reiseF.has(x.reise)));
   const spans = new Map();
-  for (const x of list) {
-    if (!x.reise) continue;
+  for (const x of trips) {
     const k = x.reise + "|" + x.yr;
     const t = Date.UTC(2000, x.dt.m - 1, x.dt.d);
     const s = spans.get(k) || { lo: t, hi: t };
@@ -596,48 +592,59 @@ function computeVergleichPivot(flights, yearF, reiseF, trainingF) {
       window.add(dayKey(c.getUTCMonth() + 1, c.getUTCDate()));
     }
   }
+  const tripYears = new Set(trips.map(x => x.yr));
+  const cur = new Date().getFullYear();
+  const otherYears = new Set();
+  for (let i = 0; i < tripYears.size; i++) otherYears.add(String(cur - i));
   const byYear = new Map();
-  for (const x of list) {
-    if (!x.reise && !window.has(dayKey(x.dt.m, x.dt.d))) continue;
-    if (!byYear.has(x.yr)) byYear.set(x.yr, { trip: { days: new Set(), min: 0 }, other: { days: new Set(), min: 0 } });
-    const b = byYear.get(x.yr)[x.reise ? "trip" : "other"];
-    b.days.add(x.f.date);
-    b.min += (x.f.durationSec || 0) / 60;
+  const bucket = (yr) => {
+    if (!byYear.has(yr)) byYear.set(yr, { trip: { days: new Set(), min: 0 }, other: { days: new Set(), min: 0 } });
+    return byYear.get(yr);
+  };
+  for (const x of trips) {
+    const b = bucket(x.yr).trip;
+    b.days.add(x.f.date); b.min += (x.f.durationSec || 0) / 60;
+  }
+  for (const x of all) {
+    if (x.reise || !otherYears.has(x.yr) || !window.has(dayKey(x.dt.m, x.dt.d))) continue;
+    const b = bucket(x.yr).other;
+    b.days.add(x.f.date); b.min += (x.f.durationSec || 0) / 60;
   }
   const rows = [...byYear.entries()]
     .map(([year, v]) => ({ year, tripDays: v.trip.days.size, otherDays: v.other.days.size, tripMin: v.trip.min, otherMin: v.other.min }))
-    .sort((a, b) => a.year.localeCompare(b.year, "de", { numeric: true }));
+    .sort((a, b) => b.year.localeCompare(a.year, "de", { numeric: true }));
   const total = rows.reduce((t, r) => ({
     tripDays: t.tripDays + r.tripDays, otherDays: t.otherDays + r.otherDays,
     tripMin: t.tripMin + r.tripMin, otherMin: t.otherMin + r.otherMin,
   }), { tripDays: 0, otherDays: 0, tripMin: 0, otherMin: 0 });
-  return { rows, total };
+  return { rows, total, yearCount: tripYears.size };
 }
 
 function VergleichSection({ flights }) {
   const [yearF, setYearF] = React.useState(new Set());
   const [reiseF, setReiseF] = React.useState(new Set());
   const [trainingF, setTrainingF] = React.useState("alle");
+  const [open, setOpen] = React.useState(false);
   const yearOptions = React.useMemo(() => distinctValues(flights, f => (f.year || (f.date || "").split(".")[2] || "").toString()), [flights]);
   const reiseOptions = React.useMemo(() => distinctValues(flights, f => f.customFields?.reise), [flights]);
   const pivot = React.useMemo(() => computeVergleichPivot(flights, yearF, reiseF, trainingF), [flights, yearF, reiseF, trainingF]);
   const active = yearF.size || reiseF.size || trainingF !== "alle";
-  const cols = "minmax(0,0.7fr) minmax(0,0.8fr) minmax(0,0.8fr) minmax(0,1.1fr) minmax(0,1.1fr)";
+  const cols = "minmax(0,0.9fr) minmax(0,0.8fr) minmax(0,0.8fr) minmax(0,1.1fr) minmax(0,1.1fr)";
   const cell = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", padding: "3px 4px", fontSize: 12, textAlign: "right" };
   const head = { ...cell, fontSize: 10, fontWeight: 700, color: "rgba(232,244,253,0.6)", textTransform: "uppercase", letterSpacing: 0.3 };
-  const line = (key, label, d1, d2, m1, m2, o = {}) => (
-    <div key={key} style={{ display: "grid", gridTemplateColumns: cols, borderBottom: "1px solid rgba(255,255,255,0.05)", background: o.total ? "rgba(125,211,252,0.08)" : undefined }}>
+  const line = (key, label, r, o = {}) => (
+    <div key={key} onClick={o.onClick} style={{ display: "grid", gridTemplateColumns: cols, borderBottom: "1px solid rgba(255,255,255,0.05)", background: o.total ? "rgba(125,211,252,0.08)" : undefined, cursor: o.onClick ? "pointer" : undefined }}>
       <div style={{ ...stickyCol(o.total ? STICKY_BG_TOTAL : STICKY_BG_ROW), ...cell, textAlign: "left", fontWeight: o.total ? 800 : 700, color: o.total ? "#e8f4fd" : "#7dd3fc" }}>{label}</div>
-      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{d1}</div>
-      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{d2}</div>
-      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{formatMinutes(m1)}</div>
-      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{formatMinutes(m2)}</div>
+      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{r.tripDays}</div>
+      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{r.otherDays}</div>
+      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{formatMinutes(r.tripMin)}</div>
+      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{formatMinutes(r.otherMin)}</div>
     </div>
   );
   return (
     <>
       <div style={{ padding: "0 16px 10px", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8 }}>
-        <MultiSelectFilter label="Jahre" options={yearOptions} selected={yearF} onChange={setYearF} noEmpty />
+        <MultiSelectFilter label="Jahre (Reisen)" options={yearOptions} selected={yearF} onChange={setYearF} noEmpty />
         <MultiSelectFilter label="Flugreisen" options={reiseOptions} selected={reiseF} onChange={setReiseF} noEmpty />
       </div>
       <div style={{ padding: "0 16px 10px" }}>
@@ -661,7 +668,7 @@ function VergleichSection({ flights }) {
               <div style={{ ...head, gridColumn: "4 / 6", textAlign: "center" }}>Airtime</div>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: cols }}>
-              <div style={{ ...stickyCol(STICKY_BG_HEADER), ...head, textAlign: "left" }}>Jahr</div>
+              <div style={{ ...stickyCol(STICKY_BG_HEADER), ...head, textAlign: "left" }}> </div>
               <div style={head}>Reisen</div><div style={head}>Nicht Reisen</div>
               <div style={head}>Reisen</div><div style={head}>Nicht Reisen</div>
             </div>
@@ -669,9 +676,14 @@ function VergleichSection({ flights }) {
           {pivot.rows.length === 0 && (
             <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 13, color: "rgba(232,244,253,0.4)" }}>Keine Flüge für diese Filterauswahl.</div>
           )}
-          {pivot.rows.map(r => line(r.year, r.year, r.tripDays, r.otherDays, r.tripMin, r.otherMin))}
-          {pivot.rows.length > 0 && line("total", "Gesamt", pivot.total.tripDays, pivot.total.otherDays, pivot.total.tripMin, pivot.total.otherMin, { total: true })}
+          {pivot.rows.length > 0 && line("total", `${open ? "▾" : "▸"} ${pivot.yearCount} Jahre`, pivot.total, { total: true, onClick: () => setOpen(o => !o) })}
+          {open && pivot.rows.map(r => line(r.year, r.year, r))}
         </div>
+        {pivot.rows.length > 0 && (
+          <div style={{ fontSize: 11, color: "rgba(232,244,253,0.45)", marginTop: 8 }}>
+            «Nicht Reisen»: dieselben Kalendertage wie die Reisen, in den letzten {pivot.yearCount} Jahren ab {new Date().getFullYear()}. Zeile antippen für Einzeljahre.
+          </div>
+        )}
       </div>
     </>
   );
