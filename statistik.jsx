@@ -50,7 +50,7 @@ function distinctValues(flights, getter) {
   return [...set].sort((a, b) => a.localeCompare(b, "de", { numeric: true, sensitivity: "base" }));
 }
 
-function MultiSelectFilter({ label, options, selected, onChange }) {
+function MultiSelectFilter({ label, options, selected, onChange, noEmpty }) {
   const [open, setOpen] = React.useState(false);
   const allSelected = selected.size === 0;
   const toggle = (v) => {
@@ -77,7 +77,7 @@ function MultiSelectFilter({ label, options, selected, onChange }) {
             </div>
             {/* "" = Flüge ohne Wert in diesem Feld (z.B. ohne Reise) */}
             {options.length === 0 && <div style={{ padding: "7px 10px", fontSize: 12, color: "rgba(232,244,253,0.35)" }}>Keine Werte vorhanden</div>}
-            {["", ...options].map(o => (
+            {(noEmpty ? options : ["", ...options]).map(o => (
               <div key={o || "__keine"} onClick={() => toggle(o)}
                 style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 6, fontSize: 12, cursor: "pointer", color: selected.has(o) ? "#e8f4fd" : "rgba(232,244,253,0.6)" }}>
                 <div style={{ flexShrink: 0, width: 15, height: 15, borderRadius: 4, border: `2px solid ${selected.has(o) ? "#7dd3fc" : "rgba(232,244,253,0.3)"}`, background: selected.has(o) ? "#7dd3fc" : "transparent", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -114,11 +114,12 @@ function TrainingFilter({ value, onChange }) {
 // eigenständige Pivot-Tabellen: Übersicht (Jahr), Monatsübersicht
 // (Jahr × Monat) und Reiseübersicht (Reise × Jahr).
 const VIEWS = [
-  { id: "uebersicht", label: "Übersicht" },
+  { id: "uebersicht", label: "Jahre" },
   { id: "monat", label: "Monate" },
   { id: "tage", label: "Tage" },
-  { id: "reise", label: "Reiseübersicht" },
-  { id: "reiseanalyse", label: "Reiseanalyse" },
+  { id: "vergleich", label: "Vergleich" },
+  { id: "reise", label: "Reisen" },
+  { id: "reiseanalyse", label: "Analyse" },
 ];
 
 function ViewSwitcher({ view, onChange }) {
@@ -545,6 +546,100 @@ function UebersichtPivotTable({ pivot }) {
         )}
       </div>
     </div>
+  );
+}
+
+// ── Vergleich ────────────────────────────────────────────────────────────
+// Je Jahr: Flugtage (verschiedene Daten) und Airtime von Flügen AUF
+// Flugreisen (Feld "Reise" gefüllt) gegenüber Flügen NICHT auf Flugreisen
+// (Feld leer). Eigene Filter: Jahre (mehrfach), Flugreisen (mehrfach, wirkt
+// nur auf die Flugreisen-Seite) und Training (wirkt auf beide Seiten).
+function computeVergleichPivot(flights, yearF, reiseF, trainingF) {
+  const byYear = new Map(); // Jahr -> { trip:{days:Set,min}, other:{days:Set,min} }
+  for (const f of flights) {
+    const cf = f.customFields || {};
+    const yr = (f.year || (f.date || "").split(".")[2] || "—").toString();
+    if (yearF.size && !yearF.has(yr)) continue;
+    const isTraining = (cf.training || "").trim().toUpperCase() === "T";
+    if (trainingF === "ja" && !isTraining) continue;
+    if (trainingF === "nein" && isTraining) continue;
+    const reise = (cf.reise || "").trim();
+    if (reise && reiseF.size && !reiseF.has(reise)) continue;
+    if (!byYear.has(yr)) byYear.set(yr, { trip: { days: new Set(), min: 0 }, other: { days: new Set(), min: 0 } });
+    const b = byYear.get(yr)[reise ? "trip" : "other"];
+    if (f.date) b.days.add(f.date);
+    b.min += (f.durationSec || 0) / 60;
+  }
+  const rows = [...byYear.entries()]
+    .map(([year, v]) => ({ year, tripDays: v.trip.days.size, otherDays: v.other.days.size, tripMin: v.trip.min, otherMin: v.other.min }))
+    .sort((a, b) => a.year.localeCompare(b.year, "de", { numeric: true }));
+  const total = rows.reduce((t, r) => ({
+    tripDays: t.tripDays + r.tripDays, otherDays: t.otherDays + r.otherDays,
+    tripMin: t.tripMin + r.tripMin, otherMin: t.otherMin + r.otherMin,
+  }), { tripDays: 0, otherDays: 0, tripMin: 0, otherMin: 0 });
+  return { rows, total };
+}
+
+function VergleichSection({ flights }) {
+  const [yearF, setYearF] = React.useState(new Set());
+  const [reiseF, setReiseF] = React.useState(new Set());
+  const [trainingF, setTrainingF] = React.useState("alle");
+  const yearOptions = React.useMemo(() => distinctValues(flights, f => (f.year || (f.date || "").split(".")[2] || "").toString()), [flights]);
+  const reiseOptions = React.useMemo(() => distinctValues(flights, f => f.customFields?.reise), [flights]);
+  const pivot = React.useMemo(() => computeVergleichPivot(flights, yearF, reiseF, trainingF), [flights, yearF, reiseF, trainingF]);
+  const active = yearF.size || reiseF.size || trainingF !== "alle";
+  const cols = "minmax(0,0.7fr) minmax(0,0.8fr) minmax(0,0.8fr) minmax(0,1.1fr) minmax(0,1.1fr)";
+  const cell = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", padding: "3px 4px", fontSize: 12, textAlign: "right" };
+  const head = { ...cell, fontSize: 10, fontWeight: 700, color: "rgba(232,244,253,0.6)", textTransform: "uppercase", letterSpacing: 0.3 };
+  const line = (key, label, d1, d2, m1, m2, o = {}) => (
+    <div key={key} style={{ display: "grid", gridTemplateColumns: cols, borderBottom: "1px solid rgba(255,255,255,0.05)", background: o.total ? "rgba(125,211,252,0.08)" : undefined }}>
+      <div style={{ ...stickyCol(o.total ? STICKY_BG_TOTAL : STICKY_BG_ROW), ...cell, textAlign: "left", fontWeight: o.total ? 800 : 700, color: o.total ? "#e8f4fd" : "#7dd3fc" }}>{label}</div>
+      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{d1}</div>
+      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{d2}</div>
+      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{formatMinutes(m1)}</div>
+      <div style={{ ...cell, fontWeight: o.total ? 800 : 400 }}>{formatMinutes(m2)}</div>
+    </div>
+  );
+  return (
+    <>
+      <div style={{ padding: "0 16px 10px", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8 }}>
+        <MultiSelectFilter label="Jahre" options={yearOptions} selected={yearF} onChange={setYearF} noEmpty />
+        <MultiSelectFilter label="Flugreisen" options={reiseOptions} selected={reiseF} onChange={setReiseF} noEmpty />
+      </div>
+      <div style={{ padding: "0 16px 10px" }}>
+        <div style={{ fontSize: 10, color: "rgba(232,244,253,0.4)", marginBottom: 4, textTransform: "uppercase", letterSpacing: 1 }}>Training</div>
+        <TrainingFilter value={trainingF} onChange={setTrainingF} />
+      </div>
+      {active && (
+        <div style={{ padding: "0 16px 14px" }}>
+          <button onClick={() => { setYearF(new Set()); setReiseF(new Set()); setTrainingF("alle"); }}
+            style={{ background: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.25)", borderRadius: 8, padding: "7px 12px", color: "#f87171", fontSize: 12, cursor: "pointer" }}>
+            ✕ Filter zurücksetzen
+          </button>
+        </div>
+      )}
+      <div style={{ padding: "0 16px" }}>
+        <div style={{ border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, overflow: "hidden", overflowY: "auto", maxHeight: "60vh" }}>
+          <div style={{ ...stickyHeaderRow(), background: STICKY_BG_HEADER, borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+            <div style={{ display: "grid", gridTemplateColumns: cols }}>
+              <div />
+              <div style={{ ...head, gridColumn: "2 / 4", textAlign: "center" }}>Flugtage</div>
+              <div style={{ ...head, gridColumn: "4 / 6", textAlign: "center" }}>Airtime</div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: cols }}>
+              <div style={{ ...stickyCol(STICKY_BG_HEADER), ...head, textAlign: "left" }}>Jahr</div>
+              <div style={head}>Reisen</div><div style={head}>Übrige</div>
+              <div style={head}>Reisen</div><div style={head}>Übrige</div>
+            </div>
+          </div>
+          {pivot.rows.length === 0 && (
+            <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 13, color: "rgba(232,244,253,0.4)" }}>Keine Flüge für diese Filterauswahl.</div>
+          )}
+          {pivot.rows.map(r => line(r.year, r.year, r.tripDays, r.otherDays, r.tripMin, r.otherMin))}
+          {pivot.rows.length > 0 && line("total", "Gesamt", pivot.total.tripDays, pivot.total.otherDays, pivot.total.tripMin, pivot.total.otherMin, { total: true })}
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -1524,6 +1619,8 @@ function StatistikApp() {
       {view === "reise" && <ReisePivotTable flights={filtered} />}
 
       {view === "tage" && <TagePivotTable flights={filtered} />}
+
+      {view === "vergleich" && <VergleichSection flights={all} />}
 
       {view === "reiseanalyse" && <ReiseanalyseSection flights={all} />}
     </div>
