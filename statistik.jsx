@@ -595,7 +595,12 @@ function computeVergleichPivot(flights, yearF, reiseF, trainingF) {
   const tripYears = new Set(trips.map(x => x.yr));
   const cur = new Date().getFullYear();
   const otherYears = new Set();
-  for (let i = 0; i < tripYears.size; i++) otherYears.add(String(cur - i));
+  // Jahre mit Reise (laut Filter) zählen nicht zu "Nicht Reisen": rückwärts ab
+  // dem aktuellen Jahr, bis zum ältesten Flugjahr, ohne diese Jahre.
+  const minYear = all.reduce((m, x) => Math.min(m, x.dt.y), cur);
+  for (let y = cur; y >= minYear && otherYears.size < tripYears.size; y--) {
+    if (!tripYears.has(String(y))) otherYears.add(String(y));
+  }
   const byYear = new Map();
   const bucket = (yr) => {
     if (!byYear.has(yr)) byYear.set(yr, { trip: { days: new Set(), min: 0 }, other: { days: new Set(), min: 0 } });
@@ -681,7 +686,7 @@ function VergleichSection({ flights }) {
         </div>
         {pivot.rows.length > 0 && (
           <div style={{ fontSize: 11, color: "rgba(232,244,253,0.45)", marginTop: 8 }}>
-            «Nicht Reisen»: dieselben Kalendertage wie die Reisen, in den letzten {pivot.yearCount} Jahren ab {new Date().getFullYear()}. Zeile antippen für Einzeljahre.
+            «Nicht Reisen»: dieselben Kalendertage wie die Reisen, in {pivot.yearCount} Jahren ohne Reise, rückwärts ab {new Date().getFullYear()}. Zeile antippen für Einzeljahre.
           </div>
         )}
       </div>
