@@ -1,4 +1,4 @@
-/* Automatisch erzeugt aus statistik.jsx (sha256 297d14d334dd) — nicht von Hand ändern, siehe scripts/build.js */
+/* Automatisch erzeugt aus statistik.jsx (sha256 070435120c57) — nicht von Hand ändern, siehe scripts/build.js */
 (function (React, ReactDOM) {
 function stickyCol(bg) {
   return { position: "sticky", left: 0, zIndex: 1, background: bg, boxShadow: "2px 0 4px rgba(0,0,0,0.25)" };
@@ -320,21 +320,53 @@ function UebersichtPivotTable({ pivot }) {
   const cellStyle = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
   return /* @__PURE__ */ React.createElement("div", { style: { padding: "0 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, overflow: "hidden", overflowY: "auto", maxHeight: "60vh" } }, /* @__PURE__ */ React.createElement("div", { style: { ...stickyHeaderRow(), display: "grid", gridTemplateColumns: cols, background: STICKY_BG_HEADER, borderBottom: "1px solid rgba(255,255,255,0.1)" } }, ["Jahr", "Flüge", "Tage", "Flüge/Tag", "Minuten", "Schnitt"].map((h, i) => /* @__PURE__ */ React.createElement("div", { key: h, style: { ...i === 0 ? stickyCol(STICKY_BG_HEADER) : {}, ...cellStyle, padding: "3px 4px", fontSize: 10, fontWeight: 700, color: "rgba(232,244,253,0.6)", textTransform: "uppercase", letterSpacing: 0.3, textAlign: i === 0 ? "left" : "right" } }, h))), pivot.rows.length === 0 && /* @__PURE__ */ React.createElement("div", { style: { padding: "24px 12px", textAlign: "center", fontSize: 13, color: "rgba(232,244,253,0.4)" } }, "Keine Flüge für diese Filterauswahl."), pivot.rows.map((r) => /* @__PURE__ */ React.createElement("div", { key: r.year, style: { display: "grid", gridTemplateColumns: cols, borderBottom: "1px solid rgba(255,255,255,0.05)" } }, /* @__PURE__ */ React.createElement("div", { style: { ...stickyCol(STICKY_BG_ROW), ...cellStyle, padding: "3px 4px", fontSize: 12, fontWeight: 700, color: "#7dd3fc" } }, r.year), /* @__PURE__ */ React.createElement("div", { style: { ...cellStyle, padding: "3px 4px", fontSize: 12, textAlign: "right" } }, r.flights), /* @__PURE__ */ React.createElement("div", { style: { ...cellStyle, padding: "3px 4px", fontSize: 12, textAlign: "right" } }, r.days), /* @__PURE__ */ React.createElement("div", { style: { ...cellStyle, padding: "3px 4px", fontSize: 12, textAlign: "right", color: "rgba(232,244,253,0.7)" } }, r.days ? (r.flights / r.days).toFixed(1) : "—"), /* @__PURE__ */ React.createElement("div", { style: { ...cellStyle, padding: "3px 4px", fontSize: 12, textAlign: "right" } }, formatMinutes(r.minutes)), /* @__PURE__ */ React.createElement("div", { style: { ...cellStyle, padding: "3px 4px", fontSize: 12, textAlign: "right", color: "rgba(232,244,253,0.7)" } }, formatMinutes(r.minutes / r.flights)))), pivot.rows.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: cols, background: "rgba(125,211,252,0.08)" } }, /* @__PURE__ */ React.createElement("div", { style: { ...stickyCol(STICKY_BG_TOTAL), ...cellStyle, padding: "3px 4px", fontSize: 12, fontWeight: 800 } }, "Gesamt"), /* @__PURE__ */ React.createElement("div", { style: { ...cellStyle, padding: "3px 4px", fontSize: 12, fontWeight: 800, textAlign: "right" } }, pivot.total.flights), /* @__PURE__ */ React.createElement("div", { style: { ...cellStyle, padding: "3px 4px", fontSize: 12, fontWeight: 800, textAlign: "right" } }, pivot.total.days), /* @__PURE__ */ React.createElement("div", { style: { ...cellStyle, padding: "3px 4px", fontSize: 12, fontWeight: 800, textAlign: "right" } }, pivot.total.days ? (pivot.total.flights / pivot.total.days).toFixed(1) : "—"), /* @__PURE__ */ React.createElement("div", { style: { ...cellStyle, padding: "3px 4px", fontSize: 12, fontWeight: 800, textAlign: "right" } }, formatMinutes(pivot.total.minutes)), /* @__PURE__ */ React.createElement("div", { style: { ...cellStyle, padding: "3px 4px", fontSize: 12, fontWeight: 800, textAlign: "right", color: "#7dd3fc" } }, formatMinutes(pivot.total.minutes / pivot.total.flights)))));
 }
+function parseFlightDate(f) {
+  const p = (f.date || "").split(".");
+  if (p.length !== 3) return null;
+  const d = parseInt(p[0], 10), m = parseInt(p[1], 10), y = parseInt(p[2], 10);
+  if (!d || !m || !y) return null;
+  return { d, m, y };
+}
 function computeVergleichPivot(flights, yearF, reiseF, trainingF) {
-  const byYear = /* @__PURE__ */ new Map();
+  const list = [];
   for (const f of flights) {
     const cf = f.customFields || {};
-    const yr = (f.year || (f.date || "").split(".")[2] || "—").toString();
+    const dt = parseFlightDate(f);
+    if (!dt) continue;
+    const yr = String(f.year || dt.y);
     if (yearF.size && !yearF.has(yr)) continue;
     const isTraining = (cf.training || "").trim().toUpperCase() === "T";
     if (trainingF === "ja" && !isTraining) continue;
     if (trainingF === "nein" && isTraining) continue;
     const reise = (cf.reise || "").trim();
     if (reise && reiseF.size && !reiseF.has(reise)) continue;
-    if (!byYear.has(yr)) byYear.set(yr, { trip: { days: /* @__PURE__ */ new Set(), min: 0 }, other: { days: /* @__PURE__ */ new Set(), min: 0 } });
-    const b = byYear.get(yr)[reise ? "trip" : "other"];
-    if (f.date) b.days.add(f.date);
-    b.min += (f.durationSec || 0) / 60;
+    list.push({ f, dt, yr, reise });
+  }
+  const dayKey = (m, d) => m * 100 + d;
+  const spans = /* @__PURE__ */ new Map();
+  for (const x of list) {
+    if (!x.reise) continue;
+    const k = x.reise + "|" + x.yr;
+    const t = Date.UTC(2e3, x.dt.m - 1, x.dt.d);
+    const s = spans.get(k) || { lo: t, hi: t };
+    s.lo = Math.min(s.lo, t);
+    s.hi = Math.max(s.hi, t);
+    spans.set(k, s);
+  }
+  const window2 = /* @__PURE__ */ new Set();
+  for (const s of spans.values()) {
+    for (let t = s.lo; t <= s.hi; t += 864e5) {
+      const c = new Date(t);
+      window2.add(dayKey(c.getUTCMonth() + 1, c.getUTCDate()));
+    }
+  }
+  const byYear = /* @__PURE__ */ new Map();
+  for (const x of list) {
+    if (!x.reise && !window2.has(dayKey(x.dt.m, x.dt.d))) continue;
+    if (!byYear.has(x.yr)) byYear.set(x.yr, { trip: { days: /* @__PURE__ */ new Set(), min: 0 }, other: { days: /* @__PURE__ */ new Set(), min: 0 } });
+    const b = byYear.get(x.yr)[x.reise ? "trip" : "other"];
+    b.days.add(x.f.date);
+    b.min += (x.f.durationSec || 0) / 60;
   }
   const rows = [...byYear.entries()].map(([year, v]) => ({ year, tripDays: v.trip.days.size, otherDays: v.other.days.size, tripMin: v.trip.min, otherMin: v.other.min })).sort((a, b) => a.year.localeCompare(b.year, "de", { numeric: true }));
   const total = rows.reduce((t, r) => ({
@@ -368,7 +400,7 @@ function VergleichSection({ flights }) {
       style: { background: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.25)", borderRadius: 8, padding: "7px 12px", color: "#f87171", fontSize: 12, cursor: "pointer" }
     },
     "✕ Filter zurücksetzen"
-  )), /* @__PURE__ */ React.createElement("div", { style: { padding: "0 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, overflow: "hidden", overflowY: "auto", maxHeight: "60vh" } }, /* @__PURE__ */ React.createElement("div", { style: { ...stickyHeaderRow(), background: STICKY_BG_HEADER, borderBottom: "1px solid rgba(255,255,255,0.1)" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: cols } }, /* @__PURE__ */ React.createElement("div", null), /* @__PURE__ */ React.createElement("div", { style: { ...head, gridColumn: "2 / 4", textAlign: "center" } }, "Flugtage"), /* @__PURE__ */ React.createElement("div", { style: { ...head, gridColumn: "4 / 6", textAlign: "center" } }, "Airtime")), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: cols } }, /* @__PURE__ */ React.createElement("div", { style: { ...stickyCol(STICKY_BG_HEADER), ...head, textAlign: "left" } }, "Jahr"), /* @__PURE__ */ React.createElement("div", { style: head }, "Reisen"), /* @__PURE__ */ React.createElement("div", { style: head }, "Übrige"), /* @__PURE__ */ React.createElement("div", { style: head }, "Reisen"), /* @__PURE__ */ React.createElement("div", { style: head }, "Übrige"))), pivot.rows.length === 0 && /* @__PURE__ */ React.createElement("div", { style: { padding: "24px 12px", textAlign: "center", fontSize: 13, color: "rgba(232,244,253,0.4)" } }, "Keine Flüge für diese Filterauswahl."), pivot.rows.map((r) => line(r.year, r.year, r.tripDays, r.otherDays, r.tripMin, r.otherMin)), pivot.rows.length > 0 && line("total", "Gesamt", pivot.total.tripDays, pivot.total.otherDays, pivot.total.tripMin, pivot.total.otherMin, { total: true }))));
+  )), /* @__PURE__ */ React.createElement("div", { style: { padding: "0 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, overflow: "hidden", overflowY: "auto", maxHeight: "60vh" } }, /* @__PURE__ */ React.createElement("div", { style: { ...stickyHeaderRow(), background: STICKY_BG_HEADER, borderBottom: "1px solid rgba(255,255,255,0.1)" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: cols } }, /* @__PURE__ */ React.createElement("div", null), /* @__PURE__ */ React.createElement("div", { style: { ...head, gridColumn: "2 / 4", textAlign: "center" } }, "Flugtage"), /* @__PURE__ */ React.createElement("div", { style: { ...head, gridColumn: "4 / 6", textAlign: "center" } }, "Airtime")), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: cols } }, /* @__PURE__ */ React.createElement("div", { style: { ...stickyCol(STICKY_BG_HEADER), ...head, textAlign: "left" } }, "Jahr"), /* @__PURE__ */ React.createElement("div", { style: head }, "Reisen"), /* @__PURE__ */ React.createElement("div", { style: head }, "Nicht Reisen"), /* @__PURE__ */ React.createElement("div", { style: head }, "Reisen"), /* @__PURE__ */ React.createElement("div", { style: head }, "Nicht Reisen"))), pivot.rows.length === 0 && /* @__PURE__ */ React.createElement("div", { style: { padding: "24px 12px", textAlign: "center", fontSize: 13, color: "rgba(232,244,253,0.4)" } }, "Keine Flüge für diese Filterauswahl."), pivot.rows.map((r) => line(r.year, r.year, r.tripDays, r.otherDays, r.tripMin, r.otherMin)), pivot.rows.length > 0 && line("total", "Gesamt", pivot.total.tripDays, pivot.total.otherDays, pivot.total.tripMin, pivot.total.otherMin, { total: true }))));
 }
 const GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
 const PISTACHIO_EVENT_COLOR_ID = "10";

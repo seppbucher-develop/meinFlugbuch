@@ -550,25 +550,59 @@ function UebersichtPivotTable({ pivot }) {
 }
 
 // ── Vergleich ────────────────────────────────────────────────────────────
-// Je Jahr: Flugtage (verschiedene Daten) und Airtime von Flügen AUF
-// Flugreisen (Feld "Reise" gefüllt) gegenüber Flügen NICHT auf Flugreisen
-// (Feld leer). Eigene Filter: Jahre (mehrfach), Flugreisen (mehrfach, wirkt
-// nur auf die Flugreisen-Seite) und Training (wirkt auf beide Seiten).
+// Zeitfenster = Kalendertage (Tag/Monat, ohne Jahr), an denen auf Flugreisen
+// geflogen wurde: je Reise und Jahr von deren erstem bis letztem Flugdatum.
+// Je Jahr: Flugtage und Airtime der Flüge AUF Flugreisen ("Reisen") gegenüber
+// Flügen OHNE Reise, die exakt in diesen Kalendertagen liegen ("Übrige").
+// Filter: Jahre (mehrfach; begrenzt Zeitfenster und Anzeige), Flugreisen
+// (mehrfach; bestimmt die Zeitfenster) und Training (beide Seiten).
+function parseFlightDate(f) {
+  const p = (f.date || "").split(".");
+  if (p.length !== 3) return null;
+  const d = parseInt(p[0], 10), m = parseInt(p[1], 10), y = parseInt(p[2], 10);
+  if (!d || !m || !y) return null;
+  return { d, m, y };
+}
 function computeVergleichPivot(flights, yearF, reiseF, trainingF) {
-  const byYear = new Map(); // Jahr -> { trip:{days:Set,min}, other:{days:Set,min} }
+  const list = [];
   for (const f of flights) {
     const cf = f.customFields || {};
-    const yr = (f.year || (f.date || "").split(".")[2] || "—").toString();
+    const dt = parseFlightDate(f);
+    if (!dt) continue;
+    const yr = String(f.year || dt.y);
     if (yearF.size && !yearF.has(yr)) continue;
     const isTraining = (cf.training || "").trim().toUpperCase() === "T";
     if (trainingF === "ja" && !isTraining) continue;
     if (trainingF === "nein" && isTraining) continue;
     const reise = (cf.reise || "").trim();
     if (reise && reiseF.size && !reiseF.has(reise)) continue;
-    if (!byYear.has(yr)) byYear.set(yr, { trip: { days: new Set(), min: 0 }, other: { days: new Set(), min: 0 } });
-    const b = byYear.get(yr)[reise ? "trip" : "other"];
-    if (f.date) b.days.add(f.date);
-    b.min += (f.durationSec || 0) / 60;
+    list.push({ f, dt, yr, reise });
+  }
+  const dayKey = (m, d) => m * 100 + d;
+  // Zeitfenster je Reise + Jahr (Schaltjahr 2000 als Kalenderbasis)
+  const spans = new Map();
+  for (const x of list) {
+    if (!x.reise) continue;
+    const k = x.reise + "|" + x.yr;
+    const t = Date.UTC(2000, x.dt.m - 1, x.dt.d);
+    const s = spans.get(k) || { lo: t, hi: t };
+    s.lo = Math.min(s.lo, t); s.hi = Math.max(s.hi, t);
+    spans.set(k, s);
+  }
+  const window = new Set();
+  for (const s of spans.values()) {
+    for (let t = s.lo; t <= s.hi; t += 86400000) {
+      const c = new Date(t);
+      window.add(dayKey(c.getUTCMonth() + 1, c.getUTCDate()));
+    }
+  }
+  const byYear = new Map();
+  for (const x of list) {
+    if (!x.reise && !window.has(dayKey(x.dt.m, x.dt.d))) continue;
+    if (!byYear.has(x.yr)) byYear.set(x.yr, { trip: { days: new Set(), min: 0 }, other: { days: new Set(), min: 0 } });
+    const b = byYear.get(x.yr)[x.reise ? "trip" : "other"];
+    b.days.add(x.f.date);
+    b.min += (x.f.durationSec || 0) / 60;
   }
   const rows = [...byYear.entries()]
     .map(([year, v]) => ({ year, tripDays: v.trip.days.size, otherDays: v.other.days.size, tripMin: v.trip.min, otherMin: v.other.min }))
@@ -628,8 +662,8 @@ function VergleichSection({ flights }) {
             </div>
             <div style={{ display: "grid", gridTemplateColumns: cols }}>
               <div style={{ ...stickyCol(STICKY_BG_HEADER), ...head, textAlign: "left" }}>Jahr</div>
-              <div style={head}>Reisen</div><div style={head}>Übrige</div>
-              <div style={head}>Reisen</div><div style={head}>Übrige</div>
+              <div style={head}>Reisen</div><div style={head}>Nicht Reisen</div>
+              <div style={head}>Reisen</div><div style={head}>Nicht Reisen</div>
             </div>
           </div>
           {pivot.rows.length === 0 && (
